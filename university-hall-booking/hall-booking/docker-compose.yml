@@ -1,0 +1,51 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: hall
+      POSTGRES_USER: hall
+      POSTGRES_PASSWORD: demo-db-password
+    volumes: [dbdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U hall']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  api:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      CAMPUS_ZONE: ${CAMPUS_ZONE:-Africa/Cairo}
+      DEMO_ACCOUNTS: ${DEMO_ACCOUNTS:-true}
+      JWT_SECRET: ${JWT_SECRET:-}
+    depends_on:
+      db: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, bash, -ec, 'exec 3<>/dev/tcp/127.0.0.1/8080; printf "GET /api/v1/halls HTTP/1.0\r\n\r\n" >&3; read -r status <&3; [[ "$$status" == *" 200 "* ]]']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  worker:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: worker
+      SPRING_MAIN_WEB_APPLICATION_TYPE: none
+      SPRING_SQL_INIT_MODE: never
+      CAMPUS_ZONE: ${CAMPUS_ZONE:-Africa/Cairo}
+      SMTP_HOST: ${SMTP_HOST:-mail}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      CALENDAR_URL: ${CALENDAR_URL:-}
+      CALENDAR_TOKEN: ${CALENDAR_TOKEN:-}
+    depends_on:
+      api: {condition: service_healthy}
+  mail:
+    image: axllent/mailpit:latest
+    ports: ['127.0.0.1:8025:8025']
+  web:
+    build: ./frontend
+    ports: ['127.0.0.1:8080:80']
+    depends_on:
+      api: {condition: service_healthy}
+volumes:
+  dbdata:
